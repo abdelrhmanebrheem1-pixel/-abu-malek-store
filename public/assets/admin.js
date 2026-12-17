@@ -116,18 +116,20 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSidebar();});
 $('#sidebarToggle')?.addEventListener('click',()=>$('#sidebar')?.classList.contains('open')?closeSidebar():openSidebar());
 $('#modalClose')?.addEventListener('click',()=>$('#modalBackdrop').classList.add('hidden'));
 $('#modalBackdrop')?.addEventListener('click',e=>{if(e.target.id==='modalBackdrop')e.currentTarget.classList.add('hidden');});
-$('#settingsForm')?.addEventListener('submit',async e=>{
- e.preventDefault();const form=e.currentTarget;const data={};
+document.addEventListener('submit',async e=>{
+ if(e.target.id!=='settingsForm')return;
+ e.preventDefault();const form=e.target;const data={};
  new FormData(form).forEach((v,k)=>{if(k!=='heroFile'&&k!=='logoFile')data[k]=v;});
  ['cod_enabled','instapay_enabled','cash_transfer_enabled'].forEach(k=>data[k]=form.elements[k].checked?'1':'0');
  data.hero_show_mobile='1';data.hero_show_desktop='1';
+ const submit=form.querySelector('button');if(submit){submit.disabled=true;submit.textContent='جارٍ الحفظ...';}
  try{
-  const hero=$('#heroFile').files[0],logo=$('#logoFile').files[0];
-  if(hero)data.hero_media_id=(await upload(hero,'hero')).id;
-  if(logo)data.logo_media_id=(await upload(logo,'logo')).id;
+  const hero=form.querySelector('#heroFile')?.files?.[0],logo=form.querySelector('#logoFile')?.files?.[0];
+  if(hero){const uploaded=await upload(hero,'hero');data.hero_media_id=uploaded.id;}
+  if(logo){const uploaded=await upload(logo,'logo');data.logo_media_id=uploaded.id;}
   await api('/admin/settings',{method:'PUT',body:JSON.stringify(data)});
-  toast('تم حفظ إعدادات المتجر');
+  toast(hero?'تم رفع صورة الواجهة وحفظها بنجاح':'تم حفظ إعدادات المتجر');
   await loadPage('settings');
- }catch(err){toast(err.message,true);}
+ }catch(err){toast(err.message,true);if(submit){submit.disabled=false;submit.textContent='حفظ الإعدادات';}}
 });
 (async()=>{try{const s=await api('/admin/session');if(s.authenticated)await enter();}catch(e){console.warn(e);}})();
