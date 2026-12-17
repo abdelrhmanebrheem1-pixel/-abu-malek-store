@@ -1,410 +1,114 @@
-// واجهات لوحة الإدارة (كلها تتطلب جلسة صالحة — يتم التحقق في index.js)
-import {
-  HttpError, ok, readJson, str, num, bool01, intId, isoDateOrNull, nowIso, round2,
-  normalizeArabic, likeEscape, cairoDay, TZ,
-} from './utils.js';
-import { PRODUCT_SELECT, OFFER_SQL, UNITS, shapeProduct, isPurchasable } from './catalog.js';
-import { mediaExists, deleteMedia, mediaUrl } from './media.js';
-import { loadOrder, adminView, setOrderStatus, STATUSES } from './orders.js';
-
-// =============== الإحصائيات ===============
-export async function stats(env) {
-  const one = (sql) => env.DB.prepare(sql).first();
-  const [orders, products, customers] = await Promise.all([
-    one(`SELECT COUNT(*) AS total,
-                SUM(CASE WHEN status = 'new' THEN 1 ELSE 0 END) AS new_orders,
-                SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) AS cancelled,
-                COALESCE(SUM(CASE WHEN status != 'cancelled' THEN total END), 0) AS sales_total,
-                COALESCE(SUM(CASE WHEN status = 'delivered' THEN total END), 0) AS sales_delivered,
-                COALESCE(SUM(CASE WHEN status = 'cancelled' THEN total END), 0) AS cancelled_value
-         FROM orders`),
-    one(`SELECT COUNT(*) AS total,
-                SUM(CASE WHEN p.is_available = 0 OR (COALESCE(i.track_stock,0) = 1 AND i.quantity <= 0) THEN 1 ELSE 0 END) AS unavailable
-         FROM products p LEFT JOIN inventory i ON i.product_id = p.id`),
-    one('SELECT COUNT(*) AS total FROM customers'),
-  ]);
-  return ok({
-    stats: {
-      orders_total: orders.total || 0,
-      orders_new: orders.new_orders || 0,
-      orders_cancelled: orders.cancelled || 0,
-      sales_total: round2(orders.sales_total),
-      sales_delivered: round2(orders.sales_delivered),
-      cancelled_value: round2(orders.cancelled_value),
-      products_total: products.total || 0,
-      products_unavailable: products.unavailable || 0,
-      customers_total: customers.total || 0,
-    },
-  });
-}
-
-export async function reports(env) {
-  const since = new Date(Date.now() - 366 * 86400000).toISOString();
-  const [rowsRes, topProducts, topCategories] = await Promise.all([
-    env.DB.prepare(`SELECT created_at, total FROM orders WHERE status != 'cancelled' AND created_at >= ?1`).bind(since).all(),
-    env.DB.prepare(
-      `SELECT oi.product_name AS name, oi.sell_unit, SUM(oi.quantity) AS quantity, SUM(oi.line_total) AS revenue, COUNT(DISTINCT oi.order_id) AS orders
-       FROM order_items oi JOIN orders o ON o.id = oi.order_id
-       WHERE o.status != 'cancelled'
-       GROUP BY oi.product_name, oi.sell_unit ORDER BY revenue DESC LIMIT 10`
-    ).all(),
-    env.DB.prepare(
-      `SELECT COALESCE(oi.category_name, 'بدون قسم') AS name, COUNT(DISTINCT oi.order_id) AS orders, SUM(oi.line_total) AS revenue
-       FROM order_items oi JOIN orders o ON o.id = oi.order_id
-       WHERE o.status != 'cancelled'
-       GROUP BY COALESCE(oi.category_name, 'بدون قسم') ORDER BY orders DESC, revenue DESC LIMIT 10`
-    ).all(),
-  ]);
-
-  const daily = new Map();
-  const monthly = new Map();
-  for (const r of rowsRes.results) {
-    const day = cairoDay(r.created_at);
-    const month = day.slice(0, 7);
-    for (const [m, key] of [[daily, day], [monthly, month]]) {
-      const cur = m.get(key) || { orders: 0, sales: 0 };
-      cur.orders += 1;
-      cur.sales = round2(cur.sales + r.total);
-      m.set(key, cur);
-    }
-  }
-  // آخر 14 يومًا و12 شهرًا (بما فيها الأيام الخالية)
-  const days = [];
-  for (let i = 13; i >= 0; i--) {
-    const key = cairoDay(new Date(Date.now() - i * 86400000).toISOString());
-    days.push({ day: key, ...(daily.get(key) || { orders: 0, sales: 0 }) });
-  }
-  const months = [];
-  const todayKey = cairoDay(new Date().toISOString());
-  let y = Number(todayKey.slice(0, 4));
-  let mo = Number(todayKey.slice(5, 7));
-  for (let i = 0; i < 12; i++) {
-    const key = `${y}-${String(mo).padStart(2, '0')}`;
-    months.unshift({ month: key, ...(monthly.get(key) || { orders: 0, sales: 0 }) });
-    mo -= 1;
-    if (mo === 0) { mo = 12; y -= 1; }
-  }
-  const unitLabel = (u) => UNITS[u]?.label || '';
-  return ok({
-    daily: days,
-    monthly: months,
-    top_products: topProducts.results.map((r) => ({ ...r, unit_label: unitLabel(r.sell_unit), revenue: round2(r.revenue) })),
-    top_categories: topCategories.results.map((r) => ({ ...r, revenue: round2(r.revenue) })),
-    timezone: TZ,
-  });
-}
-
-// =============== الطلبات ===============
-export async function listOrders(env, url) {
-  const q = url.searchParams;
-  const where = [];
-  const params = [];
-  const status = q.get('status');
-  if (status) {
-    if (!STATUSES[status]) throw new HttpError(400, 'حالة غير صحيحة');
-    where.push('o.status = ?');
-    params.push(status);
-  }
-  const term = (q.get('q') || '').trim().slice(0, 60);
-  if (term) {
-    const like = `%${likeEscape(term)}%`;
-    where.push(`(o.order_no LIKE ? ESCAPE '\\' OR o.customer_name LIKE ? ESCAPE '\\' OR o.phone LIKE ? ESCAPE '\\')`);
-    params.push(like, like, like);
-  }
-  const limit = Math.min(100, Math.max(1, Number(q.get('limit')) || 30));
-  const offset = Math.max(0, Number(q.get('offset')) || 0);
-  const w = where.length ? `WHERE ${where.join(' AND ')}` : '';
-  const [list, count] = await Promise.all([
-    env.DB.prepare(
-      `SELECT o.id, o.order_no, o.customer_name, o.phone, o.status, o.total, o.payment_method, o.created_at,
-              (SELECT COUNT(*) FROM order_items WHERE order_id = o.id) AS items_count
-       FROM orders o ${w} ORDER BY o.id DESC LIMIT ? OFFSET ?`
-    ).bind(...params, limit, offset).all(),
-    env.DB.prepare(`SELECT COUNT(*) AS n FROM orders o ${w}`).bind(...params).first(),
-  ]);
-  return ok({ orders: list.results.map((o) => ({ ...o, status_label: STATUSES[o.status] })), total: count.n });
-}
-
-export async function getOrder(env, id) {
-  const o = await loadOrder(env, { id: intId(id, 'الطلب') });
-  if (!o) throw new HttpError(404, 'الطلب غير موجود');
-  return ok({ order: adminView(o) });
-}
-
-export async function updateOrderStatus(request, env, id) {
-  const body = await readJson(request, 2048);
-  const orderId = intId(id, 'الطلب');
-  await setOrderStatus(env, orderId, str(body.status, { field: 'الحالة', required: true, max: 30 }));
-  return getOrder(env, orderId);
-}
-
-// =============== الأقسام ===============
-const catRow = (c) => ({
-  id: c.id, name: c.name, kind: c.kind, is_active: !!c.is_active, sort_order: c.sort_order,
-  image_media_id: c.image_media_id, image_url: mediaUrl(c.image_media_id), products_count: c.products_count ?? 0,
-});
-
-export async function listCategories(env) {
-  const { results } = await env.DB.prepare(
-    `SELECT c.*, (SELECT COUNT(*) FROM products WHERE category_id = c.id) AS products_count FROM categories c ORDER BY c.sort_order, c.id`
-  ).all();
-  return ok({ categories: results.map(catRow) });
-}
-
-async function categoryInput(env, body) {
-  const name = str(body.name, { field: 'اسم القسم', required: true, min: 2, max: 60 });
-  const image = str(body.image_media_id, { field: 'الصورة', max: 64 }) || null;
-  if (image && !(await mediaExists(env, image))) throw new HttpError(400, 'صورة القسم غير موجودة، ارفعها من جديد');
-  return { name, image, active: bool01(body.is_active, 1) };
-}
-
-export async function createCategory(request, env) {
-  const body = await readJson(request, 8192);
-  const { name, image, active } = await categoryInput(env, body);
-  const max = await env.DB.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM categories').first();
-  const now = nowIso();
-  await env.DB.prepare(
-    `INSERT INTO categories (name, search_text, kind, image_media_id, is_active, sort_order, created_at, updated_at)
-     VALUES (?1, ?2, 'normal', ?3, ?4, ?5, ?6, ?6)`
-  ).bind(name, normalizeArabic(name), image, active, max.m + 1, now).run();
-  return listCategories(env);
-}
-
-export async function updateCategory(request, env, id) {
-  const catId = intId(id, 'القسم');
-  const old = await env.DB.prepare('SELECT * FROM categories WHERE id = ?1').bind(catId).first();
-  if (!old) throw new HttpError(404, 'القسم غير موجود');
-  const body = await readJson(request, 8192);
-  const { name, image, active } = await categoryInput(env, body);
-  await env.DB.prepare(
-    'UPDATE categories SET name = ?2, search_text = ?3, image_media_id = ?4, is_active = ?5, updated_at = ?6 WHERE id = ?1'
-  ).bind(catId, name, normalizeArabic(name), image, active, nowIso()).run();
-  if (old.image_media_id && old.image_media_id !== image) await deleteMedia(env, old.image_media_id);
-  return listCategories(env);
-}
-
-export async function deleteCategory(env, id) {
-  const catId = intId(id, 'القسم');
-  const cat = await env.DB.prepare('SELECT * FROM categories WHERE id = ?1').bind(catId).first();
-  if (!cat) throw new HttpError(404, 'القسم غير موجود');
-  if (cat.kind === 'offers') throw new HttpError(409, 'قسم «العروض الخاصة» أساسي ولا يمكن حذفه. يمكنك تعطيله فقط');
-  const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM products WHERE category_id = ?1').bind(catId).first();
-  if (n.n > 0) throw new HttpError(409, `لا يمكن حذف القسم لأنه يحتوي على ${n.n} منتج. انقل المنتجات إلى قسم آخر أو احذفها أولًا`);
-  await env.DB.prepare('DELETE FROM categories WHERE id = ?1').bind(catId).run();
-  await deleteMedia(env, cat.image_media_id);
-  return listCategories(env);
-}
-
-export async function reorderCategories(request, env) {
-  const body = await readJson(request, 8192);
-  if (!Array.isArray(body.ids) || body.ids.length === 0 || body.ids.length > 200) throw new HttpError(400, 'ترتيب الأقسام غير صحيح');
-  const ids = body.ids.map((x) => intId(x, 'القسم'));
-  if (new Set(ids).size !== ids.length) throw new HttpError(400, 'ترتيب الأقسام غير صحيح');
-  const now = nowIso();
-  await env.DB.batch(ids.map((id, i) => env.DB.prepare('UPDATE categories SET sort_order = ?2, updated_at = ?3 WHERE id = ?1').bind(id, i + 1, now)));
-  return listCategories(env);
-}
-
-// =============== المنتجات ===============
-async function productInput(env, body) {
-  const name = str(body.name, { field: 'اسم المنتج', required: true, min: 2, max: 120 });
-  const description = str(body.description, { field: 'الوصف', max: 1000 });
-  const price = round2(num(body.price, { field: 'السعر', min: 0, max: 1000000 }));
-  const unit = str(body.sell_unit, { field: 'وحدة البيع', required: true, max: 10 });
-  if (!UNITS[unit]) throw new HttpError(400, 'وحدة البيع غير صحيحة');
-  let categoryId = null;
-  if (body.category_id !== null && body.category_id !== undefined && body.category_id !== '') {
-    categoryId = intId(body.category_id, 'القسم');
-    const c = await env.DB.prepare('SELECT id, kind FROM categories WHERE id = ?1').bind(categoryId).first();
-    if (!c) throw new HttpError(400, 'القسم المختار غير موجود');
-    if (c.kind === 'offers') throw new HttpError(400, 'اختر قسمًا عاديًا للمنتج. لإظهاره في العروض فعّل خيار «عرض خاص» أو أنشئ عرضًا');
-  }
-  const image = str(body.image_media_id, { field: 'الصورة', max: 64 }) || null;
-  if (image && !(await mediaExists(env, image))) throw new HttpError(400, 'صورة المنتج غير موجودة، ارفعها من جديد');
-  const track = bool01(body.track_stock, 0);
-  const stock = track ? num(body.stock_quantity, { field: 'الكمية المتاحة', min: 0, max: 1000000 }) : num(body.stock_quantity, { field: 'الكمية المتاحة', min: 0, max: 1000000, required: false }) ?? 0;
-  return {
-    name, description, price, unit, categoryId, image, track, stock,
-    active: bool01(body.is_active, 1), available: bool01(body.is_available, 1), special: bool01(body.is_special, 0),
-  };
-}
-
-const adminProduct = (row) => ({
-  ...shapeProduct(row),
-  is_active: !!row.is_active,
-  is_available: !!row.is_available,
-  is_special_flag: !!row.is_special,
-  track_stock: !!row.track_stock,
-  stock: row.stock,
-  image_media_id: row.image_media_id,
-  has_active_offer: row.offer_price !== null && row.offer_price < row.price,
-  purchasable: isPurchasable(row),
-});
-
-export async function listProductsAdmin(env, url) {
-  const q = url.searchParams;
-  const where = [];
-  const params = [];
-  const cat = q.get('category');
-  if (cat) { where.push('p.category_id = ?'); params.push(intId(cat, 'القسم')); }
-  const term = normalizeArabic(q.get('q') || '').slice(0, 60);
-  if (term) { where.push(`p.search_text LIKE ? ESCAPE '\\'`); params.push(`%${likeEscape(term)}%`); }
-  const w = where.length ? `WHERE ${where.join(' AND ')}` : '';
-  const limit = Math.min(200, Math.max(1, Number(q.get('limit')) || 100));
-  const offset = Math.max(0, Number(q.get('offset')) || 0);
-  const { results } = await env.DB.prepare(`${PRODUCT_SELECT} ${w} ORDER BY p.id DESC LIMIT ? OFFSET ?`).bind(...params, limit, offset).all();
-  return ok({ products: results.map(adminProduct) });
-}
-
-async function productById(env, id) {
-  const row = await env.DB.prepare(`${PRODUCT_SELECT} WHERE p.id = ?1`).bind(id).first();
-  if (!row) throw new HttpError(404, 'المنتج غير موجود');
-  return row;
-}
-
-export async function createProduct(request, env) {
-  const body = await readJson(request, 16 * 1024);
-  const d = await productInput(env, body);
-  const now = nowIso();
-  await env.DB.batch([
-    env.DB.prepare(
-      `INSERT INTO products (category_id, name, search_text, description, price, sell_unit, image_media_id, is_active, is_available, is_special, created_at, updated_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)`
-    ).bind(d.categoryId, d.name, normalizeArabic(`${d.name} ${d.description}`), d.description, d.price, d.unit, d.image, d.active, d.available, d.special, now),
-    env.DB.prepare('INSERT INTO inventory (product_id, quantity, track_stock, updated_at) VALUES (last_insert_rowid(), ?1, ?2, ?3)').bind(d.stock, d.track ? 1 : 0, now),
-  ]);
-  const row = await env.DB.prepare(`${PRODUCT_SELECT} ORDER BY p.id DESC LIMIT 1`).first();
-  return ok({ product: adminProduct(row) }, 201);
-}
-
-export async function updateProduct(request, env, id) {
-  const pid = intId(id, 'المنتج');
-  const oldRow = await productById(env, pid);
-  const body = await readJson(request, 16 * 1024);
-  const d = await productInput(env, body);
-  const now = nowIso();
-  await env.DB.batch([
-    env.DB.prepare(
-      `UPDATE products SET category_id = ?2, name = ?3, search_text = ?4, description = ?5, price = ?6, sell_unit = ?7,
-         image_media_id = ?8, is_active = ?9, is_available = ?10, is_special = ?11, updated_at = ?12 WHERE id = ?1`
-    ).bind(pid, d.categoryId, d.name, normalizeArabic(`${d.name} ${d.description}`), d.description, d.price, d.unit, d.image, d.active, d.available, d.special, now),
-    env.DB.prepare(
-      `INSERT INTO inventory (product_id, quantity, track_stock, updated_at) VALUES (?1, ?2, ?3, ?4)
-       ON CONFLICT(product_id) DO UPDATE SET quantity = excluded.quantity, track_stock = excluded.track_stock, updated_at = excluded.updated_at`
-    ).bind(pid, d.stock, d.track ? 1 : 0, now),
-  ]);
-  if (oldRow.image_media_id && oldRow.image_media_id !== d.image) await deleteMedia(env, oldRow.image_media_id);
-  return ok({ product: adminProduct(await productById(env, pid)) });
-}
-
-export async function patchProduct(request, env, id) {
-  // تبديل سريع: إظهار/إخفاء، متوفر، عرض خاص
-  const pid = intId(id, 'المنتج');
-  await productById(env, pid);
-  const body = await readJson(request, 1024);
-  const map = { is_active: 'is_active', is_available: 'is_available', is_special: 'is_special' };
-  const sets = [];
-  const vals = [];
-  for (const [k, col] of Object.entries(map)) {
-    if (k in body) { sets.push(`${col} = ?`); vals.push(bool01(body[k])); }
-  }
-  if (!sets.length) throw new HttpError(400, 'لا توجد تغييرات');
-  await env.DB.prepare(`UPDATE products SET ${sets.join(', ')}, updated_at = ? WHERE id = ?`).bind(...vals, nowIso(), pid).run();
-  return ok({ product: adminProduct(await productById(env, pid)) });
-}
-
-export async function deleteProduct(env, id) {
-  const pid = intId(id, 'المنتج');
-  const row = await productById(env, pid);
-  await env.DB.prepare('DELETE FROM products WHERE id = ?1').bind(pid).run(); // يحذف المخزون والعروض تلقائيًا
-  await deleteMedia(env, row.image_media_id);
-  return ok({ message: 'تم حذف المنتج نهائيًا' });
-}
-
-// =============== العروض ===============
-const offerRow = (o) => {
-  const now = new Date().toISOString();
-  const running = !!o.is_active && (!o.starts_at || o.starts_at <= now) && (!o.ends_at || o.ends_at >= now);
-  return {
-    id: o.id, product_id: o.product_id, product_name: o.product_name, regular_price: o.regular_price, title: o.title,
-    offer_price: o.offer_price, starts_at: o.starts_at, ends_at: o.ends_at, is_active: !!o.is_active, running,
-    expired: !!o.ends_at && o.ends_at < now, upcoming: !!o.starts_at && o.starts_at > now,
-    discount_percent: o.regular_price > 0 ? Math.round(((o.regular_price - o.offer_price) / o.regular_price) * 100) : 0,
-  };
+const $ = (s, root=document) => root.querySelector(s);
+const state = {page:'overview', categories:[], products:[], orders:[], offers:[], customers:[], offset:0};
+const titles = {overview:'الإحصائيات',orders:'الطلبات',products:'المنتجات',categories:'الأقسام',offers:'العروض',customers:'العملاء',reports:'التقارير',settings:'الإعدادات'};
+const money = n => new Intl.NumberFormat('ar-EG',{maximumFractionDigits:2}).format(Number(n)||0)+' ج.م';
+const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const api = async (path, options={}) => {
+ const headers = new Headers(options.headers||{});
+ if (!(options.body instanceof Blob) && options.body!==undefined) headers.set('content-type','application/json');
+ if (options.method && !['GET','HEAD'].includes(options.method)) headers.set('x-requested-with','abumalek');
+ const res = await fetch('/api'+path,{...options,headers,credentials:'same-origin'});
+ const data = await res.json().catch(()=>({ok:false,error:'استجابة غير مفهومة'}));
+ if (!res.ok || data.ok===false) throw new Error(data.error||'حدث خطأ');
+ return data;
 };
-
-export async function listOffers(env) {
-  const { results } = await env.DB.prepare(
-    `SELECT o.*, p.name AS product_name, p.price AS regular_price FROM offers o JOIN products p ON p.id = o.product_id ORDER BY o.id DESC`
-  ).all();
-  return ok({ offers: results.map(offerRow) });
+function toast(msg, bad=false){const el=$('#adminToast'); if(!el)return; el.textContent=msg; el.classList.add('show'); el.style.borderColor=bad?'#b84b42':'#c5a85c'; setTimeout(()=>el.classList.remove('show'),2800);}
+function shell(html){$('#pageContent').innerHTML=html;}
+function table(headers, rows){return '<div class="table-wrap"><table><thead><tr>'+headers.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>';}
+function empty(t){return '<div class="loading-card">'+t+'</div>';}
+async function enter(){
+ $('#loginScreen').classList.add('hidden'); $('#adminApp').classList.remove('hidden');
+ await loadPage(state.page);
 }
-
-async function offerInput(env, body) {
-  const productId = intId(body.product_id, 'المنتج');
-  const p = await env.DB.prepare('SELECT id, price FROM products WHERE id = ?1').bind(productId).first();
-  if (!p) throw new HttpError(400, 'المنتج المختار غير موجود');
-  const offerPrice = round2(num(body.offer_price, { field: 'سعر العرض', min: 0, max: 1000000 }));
-  if (offerPrice >= p.price) throw new HttpError(400, `سعر العرض يجب أن يكون أقل من السعر الحالي للمنتج (${p.price})`);
-  const startsAt = isoDateOrNull(body.starts_at, 'تاريخ البداية');
-  const endsAt = isoDateOrNull(body.ends_at, 'تاريخ النهاية');
-  if (startsAt && endsAt && endsAt <= startsAt) throw new HttpError(400, 'تاريخ نهاية العرض يجب أن يكون بعد تاريخ البداية');
-  return { productId, offerPrice, startsAt, endsAt, title: str(body.title, { field: 'عنوان العرض', max: 80 }), active: bool01(body.is_active, 1) };
+async function loadPage(page){
+ state.page=page; $('#pageTitle').textContent=titles[page]||'الإدارة';
+ document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
+ shell(empty('جاري تحميل البيانات...'));
+ try{
+  if(page==='overview') await overview();
+  if(page==='orders') await orders();
+  if(page==='products') await products();
+  if(page==='categories') await categories();
+  if(page==='offers') await offers();
+  if(page==='customers') await customers();
+  if(page==='reports') await reports();
+  if(page==='settings') await settings();
+ }catch(e){shell('<div class="form-error">'+esc(e.message)+'</div>');toast(e.message,true);}
 }
-
-export async function createOffer(request, env) {
-  const d = await offerInput(env, await readJson(request, 4096));
-  const now = nowIso();
-  await env.DB.prepare(
-    `INSERT INTO offers (product_id, title, offer_price, starts_at, ends_at, is_active, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)`
-  ).bind(d.productId, d.title, d.offerPrice, d.startsAt, d.endsAt, d.active, now).run();
-  return listOffers(env);
+async function overview(){
+ const {stats:s}=await api('/admin/stats');
+ const cards=[['إجمالي الطلبات',s.orders_total],['طلبات جديدة',s.orders_new],['إجمالي المبيعات',money(s.sales_total)],['مبيعات تم تسليمها',money(s.sales_delivered)],['المنتجات',s.products_total],['العملاء',s.customers_total]];
+ shell('<div class="stats-grid">'+cards.map(([a,b])=>'<article class="stat-card"><span>'+a+'</span><strong>'+b+'</strong></article>').join('')+'</div><div class="section-card"><h2>ملخص المتجر</h2><p>تابع الطلبات والمنتجات والمبيعات من لوحة واحدة.</p><button class="primary-btn" data-go="orders">عرض الطلبات</button></div>');
 }
-
-export async function updateOffer(request, env, id) {
-  const oid = intId(id, 'العرض');
-  const exists = await env.DB.prepare('SELECT id FROM offers WHERE id = ?1').bind(oid).first();
-  if (!exists) throw new HttpError(404, 'العرض غير موجود');
-  const d = await offerInput(env, await readJson(request, 4096));
-  await env.DB.prepare(
-    `UPDATE offers SET product_id = ?2, title = ?3, offer_price = ?4, starts_at = ?5, ends_at = ?6, is_active = ?7, updated_at = ?8 WHERE id = ?1`
-  ).bind(oid, d.productId, d.title, d.offerPrice, d.startsAt, d.endsAt, d.active, nowIso()).run();
-  return listOffers(env);
+async function orders(){
+ const d=await api('/admin/orders?limit=100'); state.orders=d.orders||[];
+ const rows=state.orders.map(o=>'<tr><td>'+esc(o.order_no)+'</td><td>'+esc(o.customer_name)+'</td><td>'+esc(o.phone)+'</td><td>'+esc(o.status_label)+'</td><td>'+money(o.total)+'</td><td><button class="small-btn" data-order="'+o.id+'">التفاصيل</button></td></tr>').join('');
+ shell('<div class="page-tools"><h2>إدارة الطلبات</h2><button class="outline-btn" data-refresh>تحديث</button></div>'+(rows?table(['رقم الطلب','العميل','الهاتف','الحالة','الإجمالي',''],rows):empty('لا توجد طلبات حتى الآن')));
 }
-
-export async function toggleOffer(request, env, id) {
-  const oid = intId(id, 'العرض');
-  const body = await readJson(request, 1024);
-  const r = await env.DB.prepare('UPDATE offers SET is_active = ?2, updated_at = ?3 WHERE id = ?1').bind(oid, bool01(body.is_active), nowIso()).run();
-  if (!r.meta.changes) throw new HttpError(404, 'العرض غير موجود');
-  return listOffers(env);
+async function categories(){
+ const d=await api('/admin/categories'); state.categories=d.categories||[];
+ const rows=state.categories.map(c=>'<tr><td>'+esc(c.name)+'</td><td>'+(c.is_active?'نشط':'مخفي')+'</td><td>'+c.products_count+'</td><td><button class="small-btn" data-edit-cat="'+c.id+'">تعديل</button> <button class="danger-btn" data-del-cat="'+c.id+'">حذف</button></td></tr>').join('');
+ shell('<div class="page-tools"><h2>الأقسام</h2><button class="primary-btn" data-add-cat>إضافة قسم جديد</button></div>'+(rows?table(['اسم القسم','الحالة','المنتجات','الإجراءات'],rows):empty('لا توجد أقسام')));
 }
-
-export async function deleteOffer(env, id) {
-  await env.DB.prepare('DELETE FROM offers WHERE id = ?1').bind(intId(id, 'العرض')).run();
-  return listOffers(env);
+async function products(){
+ const [d,c]=await Promise.all([api('/admin/products?limit=200'),api('/admin/categories')]); state.products=d.products||[]; state.categories=c.categories||[];
+ const rows=state.products.map(p=>'<tr><td>'+(p.image_url?'<img class="thumb" src="'+p.image_url+'">':'—')+'</td><td>'+esc(p.name)+'</td><td>'+esc(p.category_name||'بدون قسم')+'</td><td>'+money(p.unit_price)+' / '+esc(p.unit_label)+'</td><td>'+(p.available?'متاح':'غير متاح')+'</td><td><button class="small-btn" data-edit-product="'+p.id+'">تعديل</button> <button class="danger-btn" data-del-product="'+p.id+'">حذف</button></td></tr>').join('');
+ shell('<div class="page-tools"><h2>المنتجات</h2><button class="primary-btn" data-add-product>إضافة منتج</button></div>'+(rows?table(['الصورة','المنتج','القسم','السعر','التوفر','الإجراءات'],rows):empty('ابدأ بإضافة أول منتج للمتجر')));
 }
-
-// =============== العملاء ===============
-export async function listCustomers(env, url) {
-  const term = (url.searchParams.get('q') || '').trim().slice(0, 60);
-  const params = [];
-  let w = '';
-  if (term) {
-    const like = `%${likeEscape(term)}%`;
-    w = `WHERE c.name LIKE ? ESCAPE '\\' OR c.phone LIKE ? ESCAPE '\\' OR c.address LIKE ? ESCAPE '\\'`;
-    params.push(like, like, like);
-  }
-  const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit')) || 100));
-  const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0);
-  const { results } = await env.DB.prepare(
-    `SELECT c.id, c.name, c.phone, c.alt_phone, c.address, c.area, c.village, c.created_at, c.last_order_at,
-            COUNT(CASE WHEN o.status != 'cancelled' THEN 1 END) AS orders_count,
-            COALESCE(SUM(CASE WHEN o.status != 'cancelled' THEN o.total END), 0) AS total_spent
-     FROM customers c LEFT JOIN orders o ON o.customer_id = c.id
-     ${w} GROUP BY c.id ORDER BY c.last_order_at DESC, c.id DESC LIMIT ? OFFSET ?`
-  ).bind(...params, limit, offset).all();
-  return ok({ customers: results.map((c) => ({ ...c, total_spent: round2(c.total_spent) })) });
+async function offers(){
+ const [d,p]=await Promise.all([api('/admin/offers'),api('/admin/products?limit=200')]); state.offers=d.offers||[]; state.products=p.products||[];
+ const rows=state.offers.map(o=>'<tr><td>'+esc(o.product_name)+'</td><td>'+money(o.regular_price)+'</td><td>'+money(o.offer_price)+'</td><td>'+(o.running?'فعال':o.is_active?'مجدول/منتهي':'متوقف')+'</td><td><button class="small-btn" data-toggle-offer="'+o.id+'" data-active="'+(!o.is_active)+'">'+(o.is_active?'إيقاف':'تفعيل')+'</button> <button class="danger-btn" data-del-offer="'+o.id+'">حذف</button></td></tr>').join('');
+ shell('<div class="page-tools"><h2>العروض الخاصة</h2><button class="primary-btn" data-add-offer>إنشاء عرض</button></div>'+(rows?table(['المنتج','السعر الأصلي','سعر العرض','الحالة','الإجراءات'],rows):empty('لا توجد عروض')));
 }
-
-export { OFFER_SQL };
+async function customers(){
+ const d=await api('/admin/customers?limit=200'); state.customers=d.customers||[];
+ const rows=state.customers.map(c=>'<tr><td>'+esc(c.name)+'</td><td>'+esc(c.phone)+'</td><td>'+esc(c.address||'')+'</td><td>'+c.orders_count+'</td><td>'+money(c.total_spent)+'</td></tr>').join('');
+ shell('<h2>العملاء</h2>'+(rows?table(['الاسم','الهاتف','العنوان','الطلبات','إجمالي المشتريات'],rows):empty('لا يوجد عملاء حتى الآن')));
+}
+async function reports(){
+ const d=await api('/admin/reports');
+ const daily=(d.daily||[]).slice(-7).map(x=>'<tr><td>'+esc(x.day)+'</td><td>'+x.orders+'</td><td>'+money(x.sales)+'</td></tr>').join('');
+ const top=(d.top_products||[]).map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+x.quantity+' '+esc(x.unit_label)+'</td><td>'+money(x.revenue)+'</td></tr>').join('');
+ shell('<h2>التقارير</h2><div class="section-card"><h3>آخر 7 أيام</h3>'+table(['اليوم','الطلبات','المبيعات'],daily)+'</div><div class="section-card"><h3>أفضل المنتجات</h3>'+(top?table(['المنتج','الكمية','الإيراد'],top):empty('لا توجد بيانات كافية'))+'</div>');
+}
+async function settings(){
+ const {settings:s}=await api('/admin/settings');
+ const fields=[['store_name','اسم المتجر'],['store_tagline','الوصف المختصر'],['phone','رقم الهاتف'],['whatsapp','واتساب'],['address','العنوان'],['description','وصف المتجر'],['welcome_message','رسالة الترحيب'],['delivery_fee','رسوم التوصيل'],['free_delivery_min','حد التوصيل المجاني'],['instapay_details','بيانات إنستاباي'],['cash_transfer_details','بيانات التحويل']];
+ const controls=fields.map(([k,label])=>'<label class="field-label">'+label+'<input name="'+k+'" value="'+esc(s[k]||'')+'" '+(['description','welcome_message','instapay_details','cash_transfer_details'].includes(k)?'':'')+'></label>').join('');
+ shell('<h2>إعدادات المتجر</h2><form id="settingsForm" class="form-grid">'+controls+'<label class="field-label">صورة الواجهة الرئيسية<input type="file" id="heroFile" accept="image/*"></label><label class="field-label">الشعار<input type="file" id="logoFile" accept="image/*"></label><label class="check-field"><input type="checkbox" name="cod_enabled" '+(s.cod_enabled==='1'?'checked':'')+'> الدفع عند الاستلام</label><label class="check-field"><input type="checkbox" name="instapay_enabled" '+(s.instapay_enabled==='1'?'checked':'')+'> تفعيل إنستاباي</label><label class="check-field"><input type="checkbox" name="cash_transfer_enabled" '+(s.cash_transfer_enabled==='1'?'checked':'')+'> تفعيل التحويل الكاش</label><button class="primary-btn">حفظ الإعدادات</button></form>');
+}
+function showForm(title,fields,values={},onSave){
+ const content='<h2>'+title+'</h2><form id="editForm" class="form-grid">'+fields.map(f=>{const [k,label,type='text',opts]=f;let input=type==='select'?'<select name="'+k+'">'+opts.map(o=>'<option value="'+esc(o.value)+'" '+(String(values[k]??'')===String(o.value)?'selected':'')+'>'+esc(o.label)+'</option>').join('')+'</select>':type==='textarea'?'<textarea name="'+k+'">'+esc(values[k]||'')+'</textarea>':type==='checkbox'?'<input type="checkbox" name="'+k+'" '+(values[k]?'checked':'')+'>':'<input name="'+k+'" type="'+type+'" value="'+esc(values[k]??'')+'" '+(f[4]?'required':'')+'>';return '<label class="field-label">'+label+input+'</label>';}).join('')+'<label class="field-label">الصورة (اختياري)<input type="file" id="editImage" accept="image/*"></label><button class="primary-btn">حفظ</button></form>';
+ $('#modalContent').innerHTML=content; $('#modalBackdrop').classList.remove('hidden');
+ $('#editForm').onsubmit=async e=>{e.preventDefault();const data={};new FormData(e.currentTarget).forEach((v,k)=>data[k]=v);fields.filter(f=>f[2]==='checkbox').forEach(f=>data[f[0]]=$( '[name="'+f[0]+'"]',e.currentTarget).checked);try{const file=$('#editImage').files[0];if(file)data.image_media_id=(await upload(file,'product')).id;await onSave(data);$('#modalBackdrop').classList.add('hidden');toast('تم الحفظ بنجاح');await loadPage(state.page);}catch(err){toast(err.message,true);}};
+}
+async function upload(file,kind){
+ const bitmap=await createImageBitmap(file);const scale=Math.min(1,1800/Math.max(bitmap.width,bitmap.height));const canvas=document.createElement('canvas');canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
+ const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',.82));if(!blob)throw new Error('تعذر تجهيز الصورة');
+ const res=await fetch('/api/admin/media?kind='+kind,{method:'POST',body:blob,headers:{'content-type':'image/webp','x-requested-with':'abumalek'},credentials:'same-origin'});const d=await res.json();if(!res.ok||!d.ok)throw new Error(d.error||'فشل رفع الصورة');return d.media;
+}
+document.addEventListener('click',async e=>{
+ const b=e.target.closest('button');if(!b)return;
+ try{
+ if(b.dataset.page){await loadPage(b.dataset.page);return;}
+ if(b.dataset.go){await loadPage(b.dataset.go);return;}
+ if(b.hasAttribute('data-refresh')){await loadPage(state.page);return;}
+ if(b.hasAttribute('data-add-cat')){showForm('إضافة قسم',[['name','اسم القسم','text',null,true]],{},d=>api('/admin/categories',{method:'POST',body:JSON.stringify(d)}));return;}
+ if(b.dataset.editCat){const c=state.categories.find(x=>x.id==b.dataset.editCat);showForm('تعديل القسم',[['name','اسم القسم','text',null,true],['is_active','القسم نشط','checkbox']],{name:c.name,is_active:c.is_active},d=>api('/admin/categories/'+c.id,{method:'PUT',body:JSON.stringify(d)}));return;}
+ if(b.dataset.delCat){if(confirm('حذف هذا القسم؟'))await api('/admin/categories/'+b.dataset.delCat,{method:'DELETE'});await loadPage('categories');return;}
+ if(b.hasAttribute('data-add-product')||b.dataset.editProduct){const p=state.products.find(x=>x.id==b.dataset.editProduct)||{};const cat=state.categories.filter(c=>c.kind!=='offers').map(c=>({value:c.id,label:c.name}));showForm(p.id?'تعديل المنتج':'إضافة منتج',[['name','اسم المنتج','text',null,true],['description','الوصف','textarea'],['price','السعر','number',null,true],['sell_unit','وحدة البيع','select',[{value:'kg',label:'كيلو'},{value:'piece',label:'قطعة'},{value:'pack',label:'عبوة'},{value:'carton',label:'كرتونة'}]],['category_id','القسم','select',[{value:'',label:'بدون قسم'},...cat]],['stock_quantity','الكمية المتاحة','number'],['track_stock','تتبع المخزون','checkbox'],['is_active','ظاهر بالمتجر','checkbox'],['is_available','متاح للبيع','checkbox'],['is_special','عرض خاص','checkbox']],{name:p.name,description:p.description,price:p.price,sell_unit:p.sell_unit||'kg',category_id:p.category_id||'',stock_quantity:p.stock||0,track_stock:p.track_stock,is_active:p.is_active??true,is_available:p.is_available??true,is_special:p.is_special_flag},d=>api('/admin/products'+(p.id?'/'+p.id:''),{method:p.id?'PUT':'POST',body:JSON.stringify(d)}));return;}
+ if(b.dataset.delProduct){if(confirm('حذف المنتج نهائيًا؟'))await api('/admin/products/'+b.dataset.delProduct,{method:'DELETE'});await loadPage('products');return;}
+ if(b.hasAttribute('data-add-offer')){showForm('إنشاء عرض',[['product_id','المنتج','select',state.products.map(p=>({value:p.id,label:p.name}))],['title','عنوان العرض'],['offer_price','سعر العرض','number']],{},d=>api('/admin/offers',{method:'POST',body:JSON.stringify(d)}));return;}
+ if(b.dataset.toggleOffer){await api('/admin/offers/'+b.dataset.toggleOffer,{method:'PATCH',body:JSON.stringify({is_active:b.dataset.active==='true'})});await loadPage('offers');return;}
+ if(b.dataset.delOffer){if(confirm('حذف العرض؟'))await api('/admin/offers/'+b.dataset.delOffer,{method:'DELETE'});await loadPage('offers');return;}
+ if(b.dataset.order){const {order:o}=await api('/admin/orders/'+b.dataset.order);const statuses=[['new','طلب جديد'],['reviewing','قيد المراجعة'],['preparing','جاري التجهيز'],['out_for_delivery','خرج للتوصيل'],['delivered','تم التسليم'],['cancelled','ملغي']];$('#modalContent').innerHTML='<h2>طلب '+esc(o.order_no)+'</h2><p>'+esc(o.customer_name)+' — '+esc(o.phone)+'</p><p>'+esc(o.address)+'</p><p>الإجمالي: '+money(o.total)+'</p><select id="orderStatus">'+statuses.map(([v,l])=>'<option value="'+v+'" '+(o.status===v?'selected':'')+'>'+l+'</option>').join('')+'</select><button class="primary-btn" id="saveOrderStatus">حفظ الحالة</button>';$('#modalBackdrop').classList.remove('hidden');$('#saveOrderStatus').onclick=async()=>{await api('/admin/orders/'+o.id+'/status',{method:'PATCH',body:JSON.stringify({status:$('#orderStatus').value})});$('#modalBackdrop').classList.add('hidden');toast('تم تحديث الطلب');await loadPage('orders');};return;}
+ }catch(err){toast(err.message,true);}
+});
+$('#loginForm').addEventListener('submit',async e=>{e.preventDefault();$('#loginError').textContent='';try{await api('/admin/login',{method:'POST',body:JSON.stringify({password:$('#password').value})});await enter();}catch(err){$('#loginError').textContent=err.message;}});
+$('#logoutBtn')?.addEventListener('click',async()=>{try{await api('/admin/logout',{method:'POST'});}finally{location.reload();}});
+document.querySelectorAll('.nav-item').forEach(b=>b.addEventListener('click',()=>loadPage(b.dataset.page)));
+$('#sidebarToggle')?.addEventListener('click',()=>$('#sidebar').classList.toggle('open'));
+$('#modalClose')?.addEventListener('click',()=>$('#modalBackdrop').classList.add('hidden'));
+$('#modalBackdrop')?.addEventListener('click',e=>{if(e.target.id==='modalBackdrop')e.currentTarget.classList.add('hidden');});
+$('#settingsForm')?.addEventListener('submit',async e=>{e.preventDefault();});
+(async()=>{try{const s=await api('/admin/session');if(s.authenticated)await enter();}catch(e){console.warn(e);}})();
