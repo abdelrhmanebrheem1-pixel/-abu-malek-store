@@ -13,13 +13,13 @@ run_worker_first = true
 [[d1_databases]]
 binding = "DB"
 database_name = "abumalek-db"
-database_id = "00000000-0000-0000-0000-000000000001"
+database_id = "842cdfbe-e982-470b-84f8-4d4bf0dda3d5"
 migrations_dir = "migrations"
 
 # تخزين الصور (بدون R2)  ← استبدل id بمعرّف الـ KV Namespace بعد إنشائه
 [[kv_namespaces]]
 binding = "MEDIA"
-id = "00000000000000000000000000000001"
+id = "52e9e4c2ae864e20b761fa22fded6b14"
 
 # متغيرات عامة (ليست أسرارًا)
 [vars]
