@@ -83,9 +83,27 @@ function showForm(title,fields,values={},onSave){
  $('#editForm').onsubmit=async e=>{e.preventDefault();const data={};new FormData(e.currentTarget).forEach((v,k)=>data[k]=v);fields.filter(f=>f[2]==='checkbox').forEach(f=>data[f[0]]=$( '[name="'+f[0]+'"]',e.currentTarget).checked);try{const file=$('#editImage').files[0];if(file)data.image_media_id=(await upload(file,'product')).id;await onSave(data);$('#modalBackdrop').classList.add('hidden');toast('تم الحفظ بنجاح');await loadPage(state.page);}catch(err){toast(err.message,true);}};
 }
 async function upload(file,kind){
- const bitmap=await createImageBitmap(file);const scale=Math.min(1,1800/Math.max(bitmap.width,bitmap.height));const canvas=document.createElement('canvas');canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
- const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',.82));if(!blob)throw new Error('تعذر تجهيز الصورة');
- const res=await fetch('/api/admin/media?kind='+kind,{method:'POST',body:blob,headers:{'content-type':'image/webp','x-requested-with':'abumalek'},credentials:'same-origin'});const d=await res.json();if(!res.ok||!d.ok)throw new Error(d.error||'فشل رفع الصورة');return d.media;
+ if(!file)throw new Error('اختار صورة الأول');
+ if(file.size>20*1024*1024)throw new Error('الصورة أكبر من 20 ميجابايت');
+ let source=null,canvas;
+ try{
+  if('createImageBitmap' in window){try{source=await createImageBitmap(file)}catch{}}
+  if(!source){
+   const objectUrl=URL.createObjectURL(file);
+   try{const img=new Image();img.src=objectUrl;await img.decode();source=img;}finally{URL.revokeObjectURL(objectUrl);}
+  }
+  const w=source.width||source.naturalWidth,h=source.height||source.naturalHeight;
+  const scale=Math.min(1,1800/Math.max(w,h));
+  canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
+  const ctx=canvas.getContext('2d');if(!ctx)throw new Error('تعذر تجهيز الصورة');ctx.drawImage(source,0,0,canvas.width,canvas.height);
+ }catch(e){throw new Error('تعذر قراءة الصورة. جرّب اختيارها من تطبيق الصور بصيغة JPEG أو WebP.');}
+ finally{source?.close?.();}
+ const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',.78));
+ if(!blob)throw new Error('تعذر ضغط الصورة على الجهاز');
+ const res=await fetch('/api/admin/media?kind='+encodeURIComponent(kind)+'&w='+canvas.width+'&h='+canvas.height,{method:'POST',body:blob,headers:{'content-type':'image/webp','x-requested-with':'abumalek'},credentials:'same-origin'});
+ const d=await res.json().catch(()=>({ok:false,error:'استجابة الخادم غير مفهومة'}));
+ if(!res.ok||!d.ok)throw new Error(d.error||('فشل رفع الصورة ('+res.status+')'));
+ return d.media;
 }
 document.addEventListener('click',async e=>{
  const b=e.target.closest('button');if(!b)return;
