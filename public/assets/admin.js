@@ -106,15 +106,20 @@ async function upload(file,kind){
    const ctx=canvas.getContext('2d');if(!ctx)throw new Error('تعذر تجهيز الصورة');
    ctx.fillStyle='#ffffff';ctx.fillRect(0,0,outWidth,outHeight);ctx.drawImage(source,0,0,outWidth,outHeight);
    const quality=[.82,.72,.62,.52,.42][Math.min(4,attempt%5)];
-   blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',quality));
+   const preferredType=attempt===0?'image/webp':'image/jpeg';
+   blob=await new Promise(resolve=>canvas.toBlob(resolve,preferredType,quality));
    if(!blob)throw new Error('المتصفح لم يتمكن من ضغط الصورة');
+   if(blob.type!=='image/webp'&&blob.type!=='image/jpeg'){
+    blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));
+   }
+   if(!blob||blob.type!=='image/jpeg'&&blob.type!=='image/webp')throw new Error('تعذر تجهيز الصورة بصيغة JPEG المدعومة');
    if(blob.size<=maxBytes)break;
    if(attempt%5===4)maxSide=Math.max(480,Math.floor(maxSide*.78));
   }
   if(!blob||blob.size>maxBytes)throw new Error('تعذر ضغط الصورة إلى الحجم المطلوب. جرّب صورة أصغر.');
-  if(blob.type!=='image/webp')throw new Error('المتصفح لم ينتج صورة WebP مدعومة. حدّث Safari ثم أعد المحاولة.');
+  if(!['image/webp','image/jpeg'].includes(blob.type))throw new Error('صيغة الصورة الناتجة غير مدعومة');
   toast('تم تجهيز الصورة، جارٍ رفعها...');
-  const res=await fetch('/api/admin/media?kind='+encodeURIComponent(kind)+'&w='+outWidth+'&h='+outHeight,{method:'POST',body:blob,headers:{'content-type':'image/webp','x-requested-with':'abumalek'},credentials:'same-origin'});
+  const res=await fetch('/api/admin/media?kind='+encodeURIComponent(kind)+'&w='+outWidth+'&h='+outHeight,{method:'POST',body:blob,headers:{'content-type':blob.type,'x-requested-with':'abumalek'},credentials:'same-origin'});
   const d=await res.json().catch(()=>({ok:false,error:'استجابة الخادم غير مفهومة'}));
   if(!res.ok||!d.ok)throw new Error(d.error||('فشل رفع الصورة ('+res.status+')'));
   return d.media;
