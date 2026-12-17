@@ -19,6 +19,7 @@ jobs:
         run: |
           cp .dev.vars.example .dev.vars
           sed -i 's/ضع-كلمة-مرور-للتجربة-المحلية-هنا/Test-Pass-12345/' .dev.vars
+          printf '\nADMIN_USERNAME=test-admin\n' >> .dev.vars
           npx wrangler d1 migrations apply DB --local
       - name: Start local Worker
         run: |
