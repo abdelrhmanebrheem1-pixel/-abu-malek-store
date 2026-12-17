@@ -84,26 +84,41 @@ function showForm(title,fields,values={},onSave){
 }
 async function upload(file,kind){
  if(!file)throw new Error('اختار صورة الأول');
- if(file.size>20*1024*1024)throw new Error('الصورة أكبر من 20 ميجابايت');
- let source=null,canvas;
+ if(file.size>50*1024*1024)throw new Error('حجم الملف الأصلي أكبر من 50 ميجابايت');
+ let source=null;
  try{
   if('createImageBitmap' in window){try{source=await createImageBitmap(file)}catch{}}
   if(!source){
    const objectUrl=URL.createObjectURL(file);
-   try{const img=new Image();img.src=objectUrl;await img.decode();source=img;}finally{URL.revokeObjectURL(objectUrl);}
+   try{const img=new Image();img.src=objectUrl;if(img.decode)await img.decode();else await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject});source=img;}
+   finally{URL.revokeObjectURL(objectUrl);}
   }
+ }catch(e){throw new Error('تعذر فتح الصورة على الجهاز. احفظها في تطبيق الصور ثم اخترها مرة أخرى.');}
+ try{
   const w=source.width||source.naturalWidth,h=source.height||source.naturalHeight;
-  const scale=Math.min(1,1800/Math.max(w,h));
-  canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
-  const ctx=canvas.getContext('2d');if(!ctx)throw new Error('تعذر تجهيز الصورة');ctx.drawImage(source,0,0,canvas.width,canvas.height);
- }catch(e){throw new Error('تعذر قراءة الصورة. جرّب اختيارها من تطبيق الصور بصيغة JPEG أو WebP.');}
- finally{source?.close?.();}
- const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',.78));
- if(!blob)throw new Error('تعذر ضغط الصورة على الجهاز');
- const res=await fetch('/api/admin/media?kind='+encodeURIComponent(kind)+'&w='+canvas.width+'&h='+canvas.height,{method:'POST',body:blob,headers:{'content-type':'image/webp','x-requested-with':'abumalek'},credentials:'same-origin'});
- const d=await res.json().catch(()=>({ok:false,error:'استجابة الخادم غير مفهومة'}));
- if(!res.ok||!d.ok)throw new Error(d.error||('فشل رفع الصورة ('+res.status+')'));
- return d.media;
+  if(!w||!h)throw new Error('أبعاد الصورة غير صحيحة');
+  const maxBytes=1350*1024;
+  let maxSide=Math.min(1800,Math.max(w,h)),blob=null,outWidth=0,outHeight=0;
+  for(let attempt=0;attempt<18;attempt++){
+   const scale=Math.min(1,maxSide/Math.max(w,h));
+   outWidth=Math.max(1,Math.round(w*scale));outHeight=Math.max(1,Math.round(h*scale));
+   const canvas=document.createElement('canvas');canvas.width=outWidth;canvas.height=outHeight;
+   const ctx=canvas.getContext('2d');if(!ctx)throw new Error('تعذر تجهيز الصورة');
+   ctx.fillStyle='#ffffff';ctx.fillRect(0,0,outWidth,outHeight);ctx.drawImage(source,0,0,outWidth,outHeight);
+   const quality=[.82,.72,.62,.52,.42][Math.min(4,attempt%5)];
+   blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',quality));
+   if(!blob)throw new Error('المتصفح لم يتمكن من ضغط الصورة');
+   if(blob.size<=maxBytes)break;
+   if(attempt%5===4)maxSide=Math.max(480,Math.floor(maxSide*.78));
+  }
+  if(!blob||blob.size>maxBytes)throw new Error('تعذر ضغط الصورة إلى الحجم المطلوب. جرّب صورة أصغر.');
+  if(blob.type!=='image/webp')throw new Error('المتصفح لم ينتج صورة WebP مدعومة. حدّث Safari ثم أعد المحاولة.');
+  toast('تم تجهيز الصورة، جارٍ رفعها...');
+  const res=await fetch('/api/admin/media?kind='+encodeURIComponent(kind)+'&w='+outWidth+'&h='+outHeight,{method:'POST',body:blob,headers:{'content-type':'image/webp','x-requested-with':'abumalek'},credentials:'same-origin'});
+  const d=await res.json().catch(()=>({ok:false,error:'استجابة الخادم غير مفهومة'}));
+  if(!res.ok||!d.ok)throw new Error(d.error||('فشل رفع الصورة ('+res.status+')'));
+  return d.media;
+ }finally{source?.close?.();}
 }
 document.addEventListener('click',async e=>{
  const b=e.target.closest('button');if(!b)return;
