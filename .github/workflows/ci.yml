@@ -1,0 +1,36 @@
+name: Validate AbuMalek Store
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.19.0
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - name: Prepare local D1 and test credentials
+        run: |
+          cp .dev.vars.example .dev.vars
+          sed -i 's/ضع-كلمة-مرور-للتجربة-المحلية-هنا/Test-Pass-12345/' .dev.vars
+          npx wrangler d1 migrations apply DB --local
+      - name: Start local Worker
+        run: |
+          npm run dev -- --ip 127.0.0.1 > /tmp/worker.log 2>&1 &
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:8787/api/health >/dev/null; then exit 0; fi
+            sleep 2
+          done
+          cat /tmp/worker.log
+          exit 1
+      - name: API smoke tests
+        env:
+          BASE_URL: http://127.0.0.1:8787
+          ADMIN_PASSWORD: Test-Pass-12345
+        run: npm run test:smoke
