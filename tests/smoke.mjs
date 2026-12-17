@@ -10,6 +10,7 @@ const PASS = process.env.ADMIN_PASSWORD || 'Test-Pass-12345';
 const fx = (n) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'fixtures', n));
 
 let cookie = '';
+let requestCounter = 1;
 let passed = 0;
 let failed = 0;
 const failures = [];
@@ -21,7 +22,7 @@ function check(cond, label, extra) {
 const section = (t) => console.log(`\n▶ ${t}`);
 
 async function call(method, path, { body, raw, headers = {}, auth = true, xrw = true } = {}) {
-  const h = { ...headers };
+  const h = { ...headers, 'cf-connecting-ip': `192.0.2.${(requestCounter++ % 250) + 1}` };
   if (xrw) h['x-requested-with'] = 'abumalek';
   if (auth && cookie) h.cookie = cookie;
   let payload;
