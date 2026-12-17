@@ -32,5 +32,6 @@ jobs:
       - name: API smoke tests
         env:
           BASE_URL: http://127.0.0.1:8787
+          ADMIN_USERNAME: test-admin
           ADMIN_PASSWORD: Test-Pass-12345
         run: npm run test:smoke
