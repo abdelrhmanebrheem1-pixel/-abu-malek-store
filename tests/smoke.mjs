@@ -60,7 +60,7 @@ async function main() {
   check(r.status === 403, 'رفض الطلب المعدِّل بدون ترويسة X-Requested-With');
   r = await call('POST', '/api/admin/login', { body: { password: PASS }, headers: { origin: 'https://evil.example' }, auth: false });
   check(r.status === 403, 'رفض الطلب القادم من مصدر مختلف (Origin)');
-  r = await call('POST', '/api/admin/login', { body: { password: PASS }, auth: false });
+  r = await call('POST', '/api/admin/login', { body: { username: USER, password: PASS }, auth: false });
   check(r.status === 200 && cookie.includes('am_session='), 'تسجيل الدخول الصحيح ينشئ كوكي الجلسة', r.data);
   check(/HttpOnly/i.test(r.headers.get('set-cookie')) && /SameSite=Strict/i.test(r.headers.get('set-cookie')), 'الكوكي HttpOnly + SameSite=Strict');
   r = await A('GET', '/api/admin/session');
