@@ -14,3 +14,17 @@
  .side-brand b{font-size:14px;white-space:nowrap}
  .side-brand small{font-size:10px}
 }
+
+/* Tablet + mobile drawer: close the navigation to reveal the page content */
+@media(max-width:900px){
+ .sidebar{position:fixed;right:0;top:0;bottom:0;width:min(82vw,320px);height:100dvh;min-height:100dvh;overflow-y:auto;z-index:40;transform:translateX(110%);transition:transform .25s ease;box-shadow:-15px 0 40px #0003}
+ .sidebar.open{transform:translateX(0)}
+ .sidebar-backdrop{display:block;position:fixed;inset:0;background:rgba(0,0,0,.42);z-index:39;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .2s,visibility .2s}
+ .sidebar-backdrop.visible{opacity:1;visibility:visible;pointer-events:auto}
+ .sidebar-close{display:grid;place-items:center;width:40px;height:40px;flex:0 0 40px;border:0;border-radius:11px;background:#ffffff20;color:#fff;font-size:29px;line-height:1}
+ .side-brand{gap:9px}
+ .side-brand>div:nth-child(2){min-width:0}
+ .side-brand b{font-size:14px;white-space:nowrap}
+ .side-brand small{font-size:10px}
+ .admin-main{width:100%;min-width:0}
+}
