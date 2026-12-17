@@ -1,0 +1,19 @@
+{
+  "name": "abumalek-store",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "متجر طيور ومجمدات أبومالك الهواري — Cloudflare Workers + D1 + KV",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "hash-password": "node scripts/hash-password.mjs",
+    "check": "node scripts/check.mjs",
+    "test:smoke": "node tests/smoke.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

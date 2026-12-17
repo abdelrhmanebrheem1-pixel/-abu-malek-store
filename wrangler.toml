@@ -1,0 +1,45 @@
+name = "abumalek-store"
+main = "src/index.js"
+compatibility_date = "2026-12-17"
+workers_dev = true
+
+# ملفات الواجهة (المتجر + لوحة الإدارة) تُقدَّم من مجلد public
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
+# قاعدة البيانات D1  ← استبدل database_id بالمعرّف الحقيقي بعد إنشاء القاعدة (انظر README)
+[[d1_databases]]
+binding = "DB"
+database_name = "abumalek-db"
+database_id = "00000000-0000-0000-0000-000000000001"
+migrations_dir = "migrations"
+
+# تخزين الصور (بدون R2)  ← استبدل id بمعرّف الـ KV Namespace بعد إنشائه
+[[kv_namespaces]]
+binding = "MEDIA"
+id = "00000000000000000000000000000001"
+
+# متغيرات عامة (ليست أسرارًا)
+[vars]
+SESSION_TTL_HOURS = "12"     # مدة جلسة الإدارة بالساعات
+MAX_IMAGE_BYTES = "1572864"  # أقصى حجم للصورة بعد الضغط (1.5 ميجابايت)
+
+# مهمة يومية للتنظيف (الجلسات المنتهية + الصور اليتيمة غير المستخدمة)
+[triggers]
+crons = ["30 2 * * *"]
+
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.05
+
+# الأسرار تُضاف من لوحة Cloudflare أو بالأمر:  wrangler secret put ADMIN_PASSWORD_HASH
+#   ADMIN_PASSWORD_HASH  (موصى به)  أو  ADMIN_PASSWORD
