@@ -46,23 +46,14 @@ npx wrangler kv namespace create MEDIA
 
 الصور يتم ضغطها وتحويلها في المتصفح إلى WebP أو JPEG، ثم تخزينها في KV، بينما تحفظ بياناتها في D1. لا تنشئ R2 bucket.
 
-## 3) ضبط كلمة مرور لوحة الإدارة
+## 3) ضبط بيانات دخول لوحة الإدارة
 
-أنشئ hash آمنًا محليًا:
+أضف السرّين التاليين من Cloudflare Dashboard > Workers & Pages > `abu-malek-store` > Settings > Variables and Secrets:
 
-```bash
-npm run hash-password
-```
+- `ADMIN_USERNAME`: اسم مستخدم لوحة الإدارة.
+- `ADMIN_PASSWORD`: كلمة مرور لوحة الإدارة.
 
-اتبع التعليمات واستخدم كلمة مرور قوية. ثم أضف الناتج إلى Worker Secret:
-
-```bash
-npx wrangler secret put ADMIN_PASSWORD_HASH
-```
-
-الصق قيمة الـ hash عند الطلب. لا تضع كلمة المرور أو الـ hash داخل GitHub أو `wrangler.toml`.
-
-بديلًا عن ذلك يمكن ضبط `ADMIN_PASSWORD` كـ Secret، لكن يوصى باستخدام `ADMIN_PASSWORD_HASH`.
+يمكنك بدلًا من `ADMIN_PASSWORD` استخدام `ADMIN_PASSWORD_HASH` بعد توليد hash بالأمر `npm run hash-password`؛ عند وجوده تكون له الأولوية. لا تضع بيانات الدخول داخل GitHub أو `wrangler.toml`.
 
 ## 4) تشغيل محلي
 
