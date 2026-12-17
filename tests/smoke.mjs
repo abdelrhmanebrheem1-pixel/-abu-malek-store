@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const BASE = process.env.BASE_URL || 'http://localhost:8787';
+const USER = process.env.ADMIN_USERNAME || 'test-admin';
 const PASS = process.env.ADMIN_PASSWORD || 'Test-Pass-12345';
 const fx = (n) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'fixtures', n));
 
@@ -53,9 +54,9 @@ async function main() {
   section('الأمان وتسجيل الدخول');
   r = await call('GET', '/api/admin/stats', { auth: false });
   check(r.status === 401, 'واجهة الإدارة بدون جلسة = 401', r.data);
-  r = await call('POST', '/api/admin/login', { body: { password: 'wrong' }, auth: false });
+  r = await call('POST', '/api/admin/login', { body: { username: USER, password: 'wrong' }, auth: false });
   check(r.status === 401 && /غير صحيحة/.test(r.data.error), 'كلمة مرور خاطئة تُرفض برسالة عربية', r.data);
-  r = await call('POST', '/api/admin/login', { body: { password: PASS }, auth: false, xrw: false });
+  r = await call('POST', '/api/admin/login', { body: { username: USER, password: PASS }, auth: false, xrw: false });
   check(r.status === 403, 'رفض الطلب المعدِّل بدون ترويسة X-Requested-With');
   r = await call('POST', '/api/admin/login', { body: { password: PASS }, headers: { origin: 'https://evil.example' }, auth: false });
   check(r.status === 403, 'رفض الطلب القادم من مصدر مختلف (Origin)');
