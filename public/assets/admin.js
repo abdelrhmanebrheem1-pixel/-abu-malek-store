@@ -110,5 +110,18 @@ document.querySelectorAll('.nav-item').forEach(b=>b.addEventListener('click',()=
 $('#sidebarToggle')?.addEventListener('click',()=>$('#sidebar').classList.toggle('open'));
 $('#modalClose')?.addEventListener('click',()=>$('#modalBackdrop').classList.add('hidden'));
 $('#modalBackdrop')?.addEventListener('click',e=>{if(e.target.id==='modalBackdrop')e.currentTarget.classList.add('hidden');});
-$('#settingsForm')?.addEventListener('submit',async e=>{e.preventDefault();});
+$('#settingsForm')?.addEventListener('submit',async e=>{
+ e.preventDefault();const form=e.currentTarget;const data={};
+ new FormData(form).forEach((v,k)=>{if(k!=='heroFile'&&k!=='logoFile')data[k]=v;});
+ ['cod_enabled','instapay_enabled','cash_transfer_enabled'].forEach(k=>data[k]=form.elements[k].checked?'1':'0');
+ data.hero_show_mobile='1';data.hero_show_desktop='1';
+ try{
+  const hero=$('#heroFile').files[0],logo=$('#logoFile').files[0];
+  if(hero)data.hero_media_id=(await upload(hero,'hero')).id;
+  if(logo)data.logo_media_id=(await upload(logo,'logo')).id;
+  await api('/admin/settings',{method:'PUT',body:JSON.stringify(data)});
+  toast('تم حفظ إعدادات المتجر');
+  await loadPage('settings');
+ }catch(err){toast(err.message,true);}
+});
 (async()=>{try{const s=await api('/admin/session');if(s.authenticated)await enter();}catch(e){console.warn(e);}})();
