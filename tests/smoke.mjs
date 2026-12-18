@@ -70,7 +70,7 @@ async function main() {
   section('الأقسام');
   r = await A('GET', '/api/admin/categories');
   const cats = r.data.categories;
-  check(cats.length === 9 && cats[0].name === 'حديد تسليح' && cats[8].kind === 'offers', 'الأقسام العشرة المقترحة موجودة بالترتيب', cats?.map((c) => c.name));
+  check(cats.length === 9 && cats[0].name === 'حديد تسليح' && cats[8].kind === 'offers', 'الأقسام التسعة الخاصة بالحديد موجودة بالترتيب', cats?.map((c) => c.name));
   const catPoultry = cats.find((c) => c.name === 'حديد تسليح');
   const catLiver = cats.find((c) => c.name === 'قطاعات حديد');
   const catFish = cats.find((c) => c.name === 'زوايا ومربعات');
@@ -212,7 +212,7 @@ async function main() {
   r = await call('POST', '/api/orders', { auth: false, body: { client_token: tok(), customer: cust, payment_method: 'cod', items: [{ product_id: 999999, quantity: 1 }] } });
   check(r.status === 409, 'منتج غير موجود');
 
-  // طلب صحيح: 0.5 كجم فراخ بسعر العرض 80 = 40 + عبوة كبدة 48 = 88، السعر الأصلي 50+48=98 → خصم 10
+  // طلب صحيح: سيخ حديد بسعر العرض وقطاعات حديد بسعر القائمة
   await A('PUT', '/api/admin/settings', { delivery_fee: 15, free_delivery_min: 500 });
   const token1 = tok();
   const body1 = { client_token: token1, customer: cust, payment_method: 'cod', items: [{ product_id: pKg.id, quantity: 0.5, price: 1 }, { product_id: pPack.id, quantity: 1 }], total: 1 };
