@@ -70,10 +70,10 @@ async function main() {
   section('الأقسام');
   r = await A('GET', '/api/admin/categories');
   const cats = r.data.categories;
-  check(cats.length === 10 && cats[0].name === 'المجمدات' && cats[9].kind === 'offers', 'الأقسام العشرة المقترحة موجودة بالترتيب', cats?.map((c) => c.name));
-  const catPoultry = cats.find((c) => c.name === 'الطيور والدواجن');
-  const catLiver = cats.find((c) => c.name === 'الكبدة والممبار');
-  const catFish = cats.find((c) => c.name === 'الأسماك والمأكولات البحرية');
+  check(cats.length === 10 && cats[0].name === 'أطباق فوم' && cats[9].kind === 'offers', 'الأقسام العشرة المقترحة موجودة بالترتيب', cats?.map((c) => c.name));
+  const catPoultry = cats.find((c) => c.name === 'أطباق فوم');
+  const catLiver = cats.find((c) => c.name === 'علب فوم');
+  const catFish = cats.find((c) => c.name === 'أكواب بلاستيك');
   const catOffers = cats.find((c) => c.kind === 'offers');
   r = await A('POST', '/api/admin/categories', { name: 'قسم اختبار' });
   const testCat = r.data.categories.find((c) => c.name === 'قسم اختبار');
@@ -115,13 +115,13 @@ async function main() {
   check(r.status === 404, 'صورة غير موجودة = 404');
 
   section('المنتجات');
-  r = await A('POST', '/api/admin/products', { name: 'فراخ بيضاء', category_id: catPoultry.id, description: 'فراخ طازجة منظفة', price: 100, sell_unit: 'kg', image_media_id: imgWebp.id, track_stock: true, stock_quantity: 10, is_active: true, is_available: true });
+  r = await A('POST', '/api/admin/products', { name: 'طبق فوم كبير', category_id: catPoultry.id, description: 'طبق فوم للاستخدام اليومي', price: 100, sell_unit: 'kg', image_media_id: imgWebp.id, track_stock: true, stock_quantity: 10, is_active: true, is_available: true });
   check(r.status === 201 && r.data.product.id, 'إضافة منتج بالوزن مع صورة ومخزون', r.data);
   const pKg = r.data.product;
-  r = await A('POST', '/api/admin/products', { name: 'كبدة دجاج مجمدة', category_id: catLiver.id, description: 'عبوة 450 جم', price: 45.5, sell_unit: 'pack', track_stock: true, stock_quantity: 2 });
+  r = await A('POST', '/api/admin/products', { name: 'علبة فوم متوسطة', category_id: catLiver.id, description: 'علبة مناسبة للتعبئة', price: 45.5, sell_unit: 'pack', track_stock: true, stock_quantity: 2 });
   const pPack = r.data.product;
   check(r.status === 201 && pPack.unit_label === 'عبوة', 'إضافة منتج بالعبوة');
-  r = await A('POST', '/api/admin/products', { name: 'سمك بلطي', category_id: catFish.id, price: 80, sell_unit: 'kg', track_stock: false });
+  r = await A('POST', '/api/admin/products', { name: 'كوب بلاستيك شفاف', category_id: catFish.id, price: 80, sell_unit: 'kg', track_stock: false });
   const pFish = r.data.product;
   check(r.status === 201 && pFish.available, 'منتج بدون تتبع مخزون');
   r = await A('POST', '/api/admin/products', { name: 'منتج مخفي', category_id: catFish.id, price: 10, sell_unit: 'piece', is_active: false });
@@ -136,7 +136,7 @@ async function main() {
   check(r.status === 400, 'لا يمكن وضع منتج داخل قسم العروض مباشرة');
   r = await A('POST', '/api/admin/products', { name: 'صورة وهمية', price: 5, sell_unit: 'kg', image_media_id: 'f'.repeat(32) });
   check(r.status === 400, 'معرّف صورة غير موجود يُرفض');
-  r = await A('PUT', `/api/admin/products/${pPack.id}`, { name: 'كبدة دجاج مجمدة', category_id: catLiver.id, description: 'عبوة 450 جم', price: 48, sell_unit: 'pack', track_stock: true, stock_quantity: 2, is_active: true, is_available: true });
+  r = await A('PUT', `/api/admin/products/${pPack.id}`, { name: 'علبة فوم متوسطة', category_id: catLiver.id, description: 'علبة مناسبة للتعبئة', price: 48, sell_unit: 'pack', track_stock: true, stock_quantity: 2, is_active: true, is_available: true });
   check(r.status === 200 && r.data.product.price === 48, 'تعديل سعر المنتج');
   r = await A('PATCH', `/api/admin/products/${pFish.id}`, { is_special: true });
   check(r.data.product.is_special === true, 'تبديل «عرض خاص» بسرعة');
@@ -144,19 +144,19 @@ async function main() {
   section('عرض المنتجات في المتجر');
   r = await call('GET', '/api/products?limit=50', { auth: false });
   const names = r.data.products.map((p) => p.name);
-  check(names.includes('فراخ بيضاء') && !names.includes('منتج مخفي'), 'المنتج المخفي لا يظهر للزبون');
+  check(names.includes('طبق فوم كبير') && !names.includes('منتج مخفي'), 'المنتج المخفي لا يظهر للزبون');
   const out = r.data.products.find((p) => p.name === 'منتج غير متوفر');
   check(out && out.available === false, 'المنتج غير المتوفر يظهر كغير متوفر');
-  check(r.data.products.indexOf(out) > r.data.products.findIndex((p) => p.name === 'فراخ بيضاء'), 'غير المتوفر يظهر بعد المتوفر');
-  const pubKg = r.data.products.find((p) => p.name === 'فراخ بيضاء');
+  check(r.data.products.indexOf(out) > r.data.products.findIndex((p) => p.name === 'طبق فوم كبير'), 'غير المتوفر يظهر بعد المتوفر');
+  const pubKg = r.data.products.find((p) => p.name === 'طبق فوم كبير');
   check(pubKg.image_url === imgWebp.url && pubKg.step === 0.25 && pubKg.unit_price === 100, 'بيانات المنتج للزبون');
   r = await call('GET', `/api/products?category=${catPoultry.id}`, { auth: false });
   check(r.data.products.length === 1 && r.data.products[0].id === pKg.id, 'فلترة بالقسم');
-  r = await call('GET', '/api/products?q=' + encodeURIComponent('كبده'), { auth: false });
+  r = await call('GET', '/api/products?q=' + encodeURIComponent('علبه'), { auth: false });
   check(r.data.products.some((p) => p.id === pPack.id), 'البحث يتجاهل الفرق بين ة/ه');
-  r = await call('GET', '/api/products?q=' + encodeURIComponent('اسماك'), { auth: false });
+  r = await call('GET', '/api/products?q=' + encodeURIComponent('اكواب'), { auth: false });
   check(r.data.products.some((p) => p.id === pFish.id), 'البحث باسم القسم يعيد منتجاته (أ/ا)');
-  r = await call('GET', '/api/search?q=' + encodeURIComponent('فراخ'), { auth: false });
+  r = await call('GET', '/api/search?q=' + encodeURIComponent('طبق'), { auth: false });
   check(r.data.products.length === 1, 'البحث السريع');
   r = await call('GET', '/api/products?q=' + encodeURIComponent("100%_'--"), { auth: false });
   check(r.status === 200 && r.data.products.length === 0, 'رموز البحث الخاصة لا تكسر الاستعلام');
@@ -220,7 +220,7 @@ async function main() {
   check(r.status === 201 && r.data.order.order_no.startsWith('AM-'), 'إنشاء طلب صحيح', r.data);
   const o1 = r.data.order;
   check(o1.subtotal === 98 && o1.discount_total === 10 && o1.delivery_fee === 15 && o1.total === 103, 'الحساب من السيرفر (يتجاهل أي سعر يرسله العميل): إجمالي 103', { st: o1.subtotal, d: o1.discount_total, f: o1.delivery_fee, t: o1.total });
-  check(o1.items.find((i) => i.name === 'فراخ بيضاء').line_total === 40, 'سعر بند الفراخ بعد العرض 40');
+  check(o1.items.find((i) => i.name === 'طبق فوم كبير').line_total === 40, 'سعر بند طبق الفوم بعد العرض 40');
   check(o1.phone === '01012345678', 'تطبيع الأرقام العربية في رقم الهاتف');
   r = await A('GET', '/api/admin/products?limit=50');
   check(r.data.products.find((p) => p.id === pKg.id).stock === 9.5 && r.data.products.find((p) => p.id === pPack.id).stock === 1, 'خصم المخزون عند الطلب (9.5 و 1)');
@@ -260,7 +260,7 @@ async function main() {
   check(r.status === 409, 'الطلب الملغي لا يعود لحالة أخرى');
 
   section('منع البيع الزائد عند الضغط المتزامن');
-  await A('PUT', `/api/admin/products/${pPack.id}`, { name: 'كبدة دجاج مجمدة', category_id: catLiver.id, price: 48, sell_unit: 'pack', track_stock: true, stock_quantity: 2 });
+  await A('PUT', `/api/admin/products/${pPack.id}`, { name: 'علبة فوم متوسطة', category_id: catLiver.id, price: 48, sell_unit: 'pack', track_stock: true, stock_quantity: 2 });
   const attempts = await Promise.all(Array.from({ length: 6 }, (_, i) => call('POST', '/api/orders', { auth: false, body: { client_token: tok(), customer: { ...cust, phone: `0111000000${i}` }, payment_method: 'cod', items: [{ product_id: pPack.id, quantity: 1 }] } })));
   const okCount = attempts.filter((x) => x.status === 201).length;
   check(okCount === 2, 'من 6 طلبات متزامنة على مخزون 2 ينجح طلبان فقط', attempts.map((x) => x.status));
@@ -306,7 +306,7 @@ async function main() {
   check(r.data.store.hero === null && r.data.store.logo_url === null, 'لا توجد صورة واجهة افتراضية');
   r = await uploadImg('sample.webp', 'hero');
   const hero1 = r.data.media;
-  r = await A('PUT', '/api/admin/settings', { hero_media_id: hero1.id, hero_show_mobile: true, hero_show_desktop: false, phone: '01012345678', store_name: 'طيور ومجمدات أبومالك الهواري' });
+  r = await A('PUT', '/api/admin/settings', { hero_media_id: hero1.id, hero_show_mobile: true, hero_show_desktop: false, phone: '01012345678', store_name: 'ابن حكيم بلاست' });
   check(r.status === 200 && r.data.settings.hero_url === hero1.url, 'رفع وتفعيل صورة الواجهة');
   r = await call('GET', '/api/store', { auth: false });
   check(r.data.store.hero.url === hero1.url && r.data.store.hero.show_mobile === true && r.data.store.hero.show_desktop === false && r.data.store.phone === '01012345678', 'الصورة والهاتف يظهران في المتجر مع التحكم بالموبايل/الكمبيوتر');
@@ -335,7 +335,7 @@ async function main() {
   section('تعديل/حذف المنتجات والأقسام');
   r = await uploadImg('sample.webp', 'product');
   const newImg = r.data.media;
-  r = await A('PUT', `/api/admin/products/${pKg.id}`, { name: 'فراخ بيضاء', category_id: catPoultry.id, description: 'x', price: 105, sell_unit: 'kg', image_media_id: newImg.id, track_stock: true, stock_quantity: 10 });
+  r = await A('PUT', `/api/admin/products/${pKg.id}`, { name: 'طبق فوم كبير', category_id: catPoultry.id, description: 'x', price: 105, sell_unit: 'kg', image_media_id: newImg.id, track_stock: true, stock_quantity: 10 });
   check(r.status === 200 && r.data.product.image_url === newImg.url, 'تغيير صورة المنتج');
   r = await call('GET', imgWebp.url, { auth: false });
   check(r.status === 404, 'الصورة القديمة حُذفت من التخزين');
@@ -348,7 +348,7 @@ async function main() {
   r = await call('GET', `/api/products/${pKg.id}`, { auth: false });
   check(r.status === 404, 'المنتج المحذوف لا يظهر في المتجر');
   r = await A('GET', `/api/admin/orders/${oid1}`);
-  check(r.data.order.items.some((i) => i.name === 'فراخ بيضاء'), 'الطلبات القديمة تحتفظ ببنود المنتج المحذوف');
+  check(r.data.order.items.some((i) => i.name === 'طبق فوم كبير'), 'الطلبات القديمة تحتفظ ببنود المنتج المحذوف');
   r = await A('GET', '/api/admin/offers');
   check(!r.data.offers.some((o) => o.product_id === pKg.id), 'عروض المنتج المحذوف حُذفت معه');
   r = await A('DELETE', `/api/admin/categories/${testCat.id}`);
