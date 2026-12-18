@@ -54,6 +54,6 @@ WHERE sort_order BETWEEN 1 AND 9;
 UPDATE categories SET is_active=0,image_media_id=NULL,
  updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
 WHERE sort_order>9;
--- Hide legacy iron catalogue entries without deleting products or historical order snapshots.
+-- Hide old catalogue entries without deleting products or historical order snapshots.
 UPDATE products SET is_active=0,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
 WHERE is_active=1;
