@@ -1,9 +1,9 @@
 {
-  "name": "abumalek-store",
+  "name": "ibn-hakim-plast",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "متجر طيور ومجمدات أبومالك الهواري — Cloudflare Workers + D1 + KV",
+  "description": "متجر ابن حكيم بلاست — Cloudflare Workers + D1 + KV",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
