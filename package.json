@@ -1,9 +1,9 @@
 {
-  "name": "ibn-hakim-plast",
+  "name": "ibn-hakim-iron",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "متجر ابن حكيم بلاست — Cloudflare Workers + D1 + KV",
+  "description": "متجر ابن حكيم للحديد — Cloudflare Workers + D1 + KV",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
