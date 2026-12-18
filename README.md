@@ -48,7 +48,7 @@ npx wrangler kv namespace create MEDIA
 
 ## 3) ضبط بيانات دخول لوحة الإدارة
 
-أضف السرّين التاليين من Cloudflare Dashboard > Workers & Pages > `abu-malek-store` > Settings > Variables and Secrets:
+أضف السرّين التاليين من Cloudflare Dashboard > Workers & Pages > `ibn-hakim-iron` > Settings > Variables and Secrets:
 
 - `ADMIN_USERNAME`: اسم مستخدم لوحة الإدارة.
 - `ADMIN_PASSWORD`: كلمة مرور لوحة الإدارة.
