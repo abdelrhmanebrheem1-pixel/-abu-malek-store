@@ -19,16 +19,7 @@
 
 ## تنبيه مهم قبل إعادة ربط Worker\n\nالمشروع مضبوط على موارد Cloudflare الموجودة بالفعل في `wrangler.toml` (قاعدة D1 وKV). إذا أردت حذف Worker وإعادة إنشائه من GitHub، احذف Worker فقط ولا تحذف قاعدة D1 أو مساحة KV؛ حذفهما قد يفقد الطلبات والصور وسجل العملاء. اترك معرّفات `database_id` و`id` كما هي.\n\nبعد ربط GitHub، اجعل أمر البناء والنشر `npm run deploy`، وتأكد أن الفرع هو `main`. لا تنشئ قاعدة جديدة ولا KV جديدة ما دامت الموارد القديمة موجودة.\n\n## 1) قاعدة D1 الحالية
 
-من مجلد المشروع:
-
-```bash
-npm install
-npx wrangler d1 create abumalek-db
-```
-
-انسخ `database_id` الذي يظهر، وافتح `wrangler.toml` واستبدل قيمة `database_id` التجريبية الظاهرة في `wrangler.toml` بالمعرّف الحقيقي.
-
-ثم نفّذ:
+قاعدة البيانات القديمة مربوطة بالفعل في `wrangler.toml` بالمعرّف الموجود. **لا تنفّذ أمر `d1 create` ولا تغيّر `database_id`**؛ لأن ذلك قد ينشئ قاعدة منفصلة عن بيانات العملاء والطلبات. بعد التأكد من أن إعدادات Cloudflare تستخدم الحساب الصحيح، نفّذ:
 
 ```bash
 npx wrangler d1 migrations apply DB --remote
@@ -38,11 +29,7 @@ npx wrangler d1 migrations apply DB --remote
 
 ## 2) KV الحالية للصور
 
-```bash
-npx wrangler kv namespace create MEDIA
-```
-
-انسخ `id` الناتج واستبدل قيمة `id` التجريبية في قسم KV داخل `wrangler.toml` في `wrangler.toml`.
+مساحة KV القديمة مربوطة بالفعل في `wrangler.toml`. **لا تنشئ مساحة KV جديدة ولا تغيّر `id`** حتى تظل الصور القديمة متاحة.
 
 الصور يتم ضغطها وتحويلها في المتصفح إلى WebP أو JPEG، ثم تخزينها في KV، بينما تحفظ بياناتها في D1. لا تنشئ R2 bucket.
 
