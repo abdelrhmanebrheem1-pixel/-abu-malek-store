@@ -33,7 +33,23 @@ async function routeApi(request, env, ctx, url) {
   // ---------- عام ----------
   if (path === '/api/health' && method === 'GET') {
     await env.DB.prepare('SELECT 1').first();
-    return ok({ status: 'ok' });
+    const requiredTables = ['settings','categories','products','inventory','offers','customers','orders','order_items','media','admin_sessions','rate_limits'];
+    const marks = requiredTables.map(() => '?').join(',');
+    const found = await env.DB.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (${marks})`).bind(...requiredTables).all();
+    const existing = new Set((found.results || []).map((r) => r.name));
+    const missingTables = requiredTables.filter((name) => !existing.has(name));
+    const settingsTable = existing.has('settings');
+    let paymentFlags = null;
+    if (settingsTable) {
+      const rows = await env.DB.prepare("SELECT key, value FROM settings WHERE key IN ('cod_enabled','instapay_enabled','cash_transfer_enabled')").all();
+      paymentFlags = Object.fromEntries((rows.results || []).map((r) => [r.key, r.value === '1']));
+    }
+    return ok({
+      status: missingTables.length ? 'database_schema_incomplete' : 'ok',
+      database: 'reachable',
+      missing_tables: missingTables,
+      payment_methods: paymentFlags,
+    });
   }
   if (method === 'GET' && (m = path.match(/^\/api\/media\/([a-f0-9]{32})$/))) return serveMedia(request, env, ctx, m[1]);
   if (path === '/api/store' && method === 'GET') return storeInfo(env);
