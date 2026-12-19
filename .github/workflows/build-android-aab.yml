@@ -1,10 +1,6 @@
 name: Build Ibn AlHakim Plast Google Play AAB
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - "android/**"
-      - ".github/workflows/build-android-aab.yml"
 permissions:
   contents: read
 jobs:
