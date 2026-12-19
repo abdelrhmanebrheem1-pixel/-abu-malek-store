@@ -57,7 +57,7 @@ export function publicSettings(s) {
     payment_methods: [
       flag(s.cod_enabled) && { id: 'cod', label: 'الدفع عند الاستلام', details: '' },
       instapay && { id: 'instapay', label: 'تحويل إنستاباي', details: s.instapay_details || '' },
-      cash && { id: 'cash_transfer', label: 'تحويل كاش', details: s.cash_transfer_details || '' },
+      cash && { id: 'cash_transfer', label: 'فودافون كاش', details: s.cash_transfer_details || '01096823214' },
     ].filter(Boolean),
   };
 }
