@@ -1,6 +1,9 @@
 name: Build Ibn AlHakim Plast Google Play AAB
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
 permissions:
   contents: read
   actions: read
