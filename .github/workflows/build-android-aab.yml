@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -28,19 +29,26 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.13"
-      - name: Decode upload keystore
+      - name: Download original upload keystore
+        uses: actions/download-artifact@v4
+        with:
+          name: ibn-hakim-upload-key-setup
+          run-id: 50505616265
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          path: signing-key
+      - name: Prepare signing configuration
         env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS_SECRET: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          test -n "$KEYSTORE_B64" || (echo "Missing ANDROID_KEYSTORE_BASE64" && exit 1)
           test -n "$STORE_PASSWORD" || (echo "Missing ANDROID_KEYSTORE_PASSWORD" && exit 1)
           test -n "$KEY_PASSWORD" || (echo "Missing ANDROID_KEY_PASSWORD" && exit 1)
+          test -s "signing-key/ibn-hakim-upload.jks" || (echo "Original upload keystore artifact is missing or expired" && exit 1)
           mkdir -p "$RUNNER_TEMP/signing"
-          echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/signing/upload.jks"
+          cp "signing-key/ibn-hakim-upload.jks" "$RUNNER_TEMP/signing/upload.jks"
           if [ -n "$KEY_ALIAS_SECRET" ]; then
             echo "ANDROID_KEY_ALIAS=$KEY_ALIAS_SECRET" >> "$GITHUB_ENV"
           else
