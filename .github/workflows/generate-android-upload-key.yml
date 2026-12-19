@@ -12,8 +12,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p signing-output
-          STORE_PASS="$(openssl rand -base64  thirty 2>/dev/null | tr -dc 'A-Za-z0-9' | head -c 28)"
-          KEY_PASS="$(openssl rand -base64  thirty 2>/dev/null | tr -dc 'A-Za-z0-9' | head -c 28)"
+          STORE_PASS="$(openssl rand -hex 24)"
+          KEY_PASS="$(openssl rand -hex 24)"
           ALIAS="ibn_hakim_upload"
           keytool -genkeypair -v -keystore signing-output/ibn-hakim-upload.jks \
             -storetype JKS -storepass "$STORE_PASS" -keypass "$KEY_PASS" \
