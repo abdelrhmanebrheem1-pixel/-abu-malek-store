@@ -132,9 +132,13 @@ export default {
         const res = await routeApi(request, env, ctx, url);
         return url.pathname.startsWith('/api/media/') ? res : withSecurity(res);
       } catch (e) {
-        if (e instanceof HttpError) return withSecurity(fail(e.status, e.message, e.code));
-        console.error('API error', request.method, url.pathname, e?.stack || e);
-        return withSecurity(fail(500, 'حدث خطأ غير متوقع في الخادم. حاول مرة أخرى بعد قليل', 'server_error'));
+        const requestId = request.headers.get('cf-ray') || crypto.randomUUID();
+        if (e instanceof HttpError) {
+          console.warn('API rejected request', { method: request.method, path: url.pathname, status: e.status, code: e.code, reason: e.message, requestId });
+          return withSecurity(json({ ok: false, error: e.message, code: e.code, request_id: requestId }, e.status));
+        }
+        console.error('API error', { method: request.method, path: url.pathname, requestId, error: e?.stack || String(e) });
+        return withSecurity(json({ ok: false, error: 'حدث خطأ داخلي أثناء معالجة الطلب. أرسل رقم المرجع للدعم.', code: 'server_error', request_id: requestId }, 500));
       }
     }
     // ملفات الواجهة
