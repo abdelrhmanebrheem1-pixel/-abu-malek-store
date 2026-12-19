@@ -1,5 +1,5 @@
 // نقطة الدخول: توجيه /api/* إلى الواجهات، وباقي المسارات إلى ملفات الواجهة (public/)
-import { HttpError, fail, ok, readJson, str, num } from './utils.js';
+import { HttpError, fail, ok, json, readJson, str, num } from './utils.js';
 import { login, logout, getSession, requireAdmin, assertSameOrigin } from './auth.js';
 import { uploadMedia, serveMedia, deleteMedia, rememberOrigin } from './media.js';
 import { getAdminSettings, updateSettings } from './settings.js';
