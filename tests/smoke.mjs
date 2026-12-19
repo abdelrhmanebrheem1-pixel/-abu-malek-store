@@ -70,10 +70,10 @@ async function main() {
   section('الأقسام');
   r = await A('GET', '/api/admin/categories');
   const cats = r.data.categories;
-  check(cats.length === 9 && cats[0].name === 'حديد تسليح' && cats[8].kind === 'offers', 'الأقسام التسعة الخاصة بالحديد موجودة بالترتيب', cats?.map((c) => c.name));
-  const catPoultry = cats.find((c) => c.name === 'حديد تسليح');
-  const catLiver = cats.find((c) => c.name === 'قطاعات حديد');
-  const catFish = cats.find((c) => c.name === 'زوايا ومربعات');
+  check(cats.length === 11 && cats[0].name === 'جملة' && cats[1].name === 'قطاعي' && cats[10].kind === 'offers', 'أقسام ابن الحكيم بلاست موجودة بالترتيب', cats?.map((c) => c.name));
+  const catPoultry = cats.find((c) => c.name === 'أطباق وعلب فوم');
+  const catLiver = cats.find((c) => c.name === 'علب وعبوات بلاستيك');
+  const catFish = cats.find((c) => c.name === 'أكواب فوم وبلاستيك');
   const catOffers = cats.find((c) => c.kind === 'offers');
   r = await A('POST', '/api/admin/categories', { name: 'قسم اختبار' });
   const testCat = r.data.categories.find((c) => c.name === 'قسم اختبار');
