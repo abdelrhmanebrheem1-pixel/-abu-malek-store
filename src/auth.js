@@ -1,7 +1,7 @@
 // مصادقة الإدارة: كلمة مرور من Cloudflare Secrets + جلسات في D1 بكوكي HttpOnly
 import {
   HttpError, ok, readJson, str, sha256Hex, randomHex, timingSafeEqualStr, pbkdf2Verify,
-  rateLimit, resetRateLimit, clientIp,
+  clientIp,
 } from './utils.js';
 
 const isHttps = (request) => new URL(request.url).protocol === 'https:';
@@ -37,7 +37,6 @@ async function verifyPassword(env, password) {
 
 export async function login(request, env) {
   const ip = clientIp(request);
-  await rateLimit(env, `login-v2:${ip}`, 12, 3 * 60, 'محاولات كثيرة. انتظر 3 دقائق ثم حاول مرة أخرى');
   const body = await readJson(request, 4096);
   if (!env.ADMIN_USERNAME) throw new HttpError(503, 'لم يتم ضبط اسم مستخدم الإدارة. أضف السر ADMIN_USERNAME في Cloudflare.', 'not_configured');
   const username = str(body.username, { field: 'اسم المستخدم', required: true, max: 80 });
@@ -47,7 +46,6 @@ export async function login(request, env) {
   const passwordValid = await verifyPassword(env, password);
   if (!userValid || !passwordValid) throw new HttpError(401, 'اسم المستخدم أو كلمة المرور غير صحيحة', 'bad_credentials');
 
-  await resetRateLimit(env, `login-v2:${ip}`);
   const token = randomHex(32);
   const id = await sha256Hex(token);
   const ttl = ttlSeconds(env);
