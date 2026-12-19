@@ -1,9 +1,9 @@
 {
-  "name": "ibn-hakim-iron",
+  "name": "ibn-alhakim-plast",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "متجر ابن حكيم للحديد — Cloudflare Workers + D1 + KV",
+  "description": "متجر ابن الحكيم بلاست — Cloudflare Workers + D1 + KV",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy",
@@ -13,7 +13,5 @@
     "check": "node scripts/check.mjs",
     "test:smoke": "node tests/smoke.mjs"
   },
-  "devDependencies": {
-    "wrangler": "^4.0.0"
-  }
+  "devDependencies": {"wrangler": "^4.0.0"}
 }
