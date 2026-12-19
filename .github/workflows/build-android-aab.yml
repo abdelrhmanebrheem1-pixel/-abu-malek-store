@@ -72,10 +72,10 @@ jobs:
           AAB="android/app/build/outputs/bundle/release/app-release.aab"
           test -s "$AAB"
           echo "AAB created: $(du -h "$AAB" | cut -f1)"
-          grep -E 'versionCode = 1|versionName = "1.0.0"|compileSdk = 36|targetSdk = 36|minSdk = 24' android/app/build.gradle.kts
+          grep -E 'versionCode = 2|versionName = "1.0.1"|compileSdk = 36|targetSdk = 36|minSdk = 24' android/app/build.gradle.kts
       - name: Upload Google Play bundle
         uses: actions/upload-artifact@v4
         with:
-          name: ibn-hakim-plast-google-play-aab-v1.0.0-code1
+          name: ibn-hakim-plast-google-play-aab-v1.0.1-code2
           path: android/app/build/outputs/bundle/release/app-release.aab
           retention-days: 7
