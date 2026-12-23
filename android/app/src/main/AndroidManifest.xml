@@ -4,8 +4,8 @@
     <application
         android:allowBackup="false"
         android:label="ابن الحكيم بلاست"
-        android:icon="@drawable/ic_launcher"
-        android:roundIcon="@drawable/ic_launcher"
+        android:icon="@drawable/ic_launcher_photo"
+        android:roundIcon="@drawable/ic_launcher_photo"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="false">
