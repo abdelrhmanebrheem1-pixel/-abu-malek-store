@@ -1,4 +1,4 @@
-name: Build Ibn AlHakim Plast Google Play AAB
+name: Build Ibn AlHakim Plast Android APK and Google Play AAB
 on:
   workflow_dispatch:
   push:
@@ -62,17 +62,30 @@ jobs:
           echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/signing/upload.jks" >> "$GITHUB_ENV"
           echo "ANDROID_KEYSTORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
           echo "ANDROID_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
-      - name: Build signed Android App Bundle
+      - name: Build signed APK and App Bundle
         working-directory: android
-        run: gradle --no-daemon :app:bundleRelease
-      - name: Verify AAB output and version
+        run: |
+          gradle --no-daemon :app:assembleRelease
+          gradle --no-daemon :app:bundleRelease
+      - name: Verify APK and AAB outputs
         shell: bash
         run: |
           set -euo pipefail
+          APK="android/app/build/outputs/apk/release/app-release.apk"
           AAB="android/app/build/outputs/bundle/release/app-release.aab"
+          test -s "$APK"
           test -s "$AAB"
+          echo "APK created: $(du -h "$APK" | cut -f1)"
           echo "AAB created: $(du -h "$AAB" | cut -f1)"
           grep -E 'versionCode = 2|versionName = "1.0.1"|compileSdk = 36|targetSdk = 36|minSdk = 24' android/app/build.gradle.kts
+          jarsigner -verify -verbose -certs "$APK" >/dev/null
+          jarsigner -verify -verbose -certs "$AAB" >/dev/null
+      - name: Upload Android installer APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ibn-hakim-plast-android-installer-v1.0.1-code2
+          path: android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 7
       - name: Upload Google Play bundle
         uses: actions/upload-artifact@v4
         with:
